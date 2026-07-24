@@ -1,4 +1,4 @@
-package org.onaips.supertux;
+package com.provigz.supertux;
 
 import android.content.Context;
 import android.graphics.Canvas;
