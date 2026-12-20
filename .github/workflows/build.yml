@@ -3,14 +3,26 @@ name: Build SuperTux APK
 on:
   push:
     branches: [ "master" ]
+    tags: [ "v*" ]
   pull_request:
     branches: [ "master" ]
   workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'Build type'
+        type: choice
+        options:
+          - debug
+          - release
+        default: debug
 
 jobs:
   build:
     runs-on: ubuntu-22.04
-
+    env:
+      BUILD_TYPE: ${{ (startsWith(github.ref, 'refs/tags/') || inputs.build_type == 'release') && 'release' || 'debug' }}
+    outputs:
+      apk_name: ${{ steps.name.outputs.apk_name }}
     steps:
       - name: Checkout Source Code
         uses: actions/checkout@v4
@@ -62,14 +74,57 @@ jobs:
         run: |
           ndk-build -j$(nproc)
 
+      - name: Decode keystore and write ant.properties
+        if: env.BUILD_TYPE == 'release'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > $GITHUB_WORKSPACE/release.keystore
+          cat > ant.properties <<EOF
+          key.store=$GITHUB_WORKSPACE/release.keystore
+          key.alias=$KEY_ALIAS
+          key.store.password=$KEYSTORE_PASSWORD
+          key.alias.password=$KEY_PASSWORD
+          EOF
+
       - name: Build APK with Ant
         run: |
           ant clean
-          ant debug
+          ant $BUILD_TYPE
+
+      - name: Name the APK
+        id: name
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            APK_NAME="SuperTux-${GITHUB_REF_NAME}.apk"
+          else
+            APK_NAME="SuperTux-${BUILD_TYPE}-${GITHUB_SHA::7}.apk"
+          fi
+          cp "bin/SuperTux-${BUILD_TYPE}.apk" "bin/${APK_NAME}"
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v7
         with:
-          path: bin/SuperTux-debug.apk
+          path: bin/SuperTux-${{ env.BUILD_TYPE }}.apk
           archive: false
 
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download APK Artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.build.outputs.apk_name }}
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ needs.build.outputs.apk_name }}
