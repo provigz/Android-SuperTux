@@ -43,7 +43,7 @@ static void defaults ()
   use_sound = true;
   use_music = true;
 #ifdef __ANDROID__
-  vibrate_on_damage = true;
+  vibrate_on_damage = false; // The API used does not seem to be supported by most devices...
 #endif
 }
 
