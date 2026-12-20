@@ -128,3 +128,23 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ needs.build.outputs.apk_name }}
+
+      - name: Publish to HoloMarket
+        run: |
+          STATUS=$(curl -sS -o /tmp/holomarket-response.txt -w "%{http_code}" \
+            -X POST "https://public.neotica.id/publish" \
+            -F "file=@${{ needs.build.outputs.apk_name }}" \
+            -F "repository=${{ github.repository }}" \
+            -F "tag=${{ github.ref_name }}") || {
+              echo "::error::curl could not reach HoloMarket (network/TLS/DNS error)"
+              exit 1
+            }
+
+          echo "HTTP $STATUS"
+          cat /tmp/holomarket-response.txt
+          echo
+
+          if [ "$STATUS" -lt 200 ] || [ "$STATUS" -ge 300 ]; then
+            echo "::error::HoloMarket publish failed with HTTP $STATUS"
+            exit 1
+          fi
